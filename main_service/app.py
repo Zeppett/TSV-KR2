@@ -1,13 +1,17 @@
+import sqlite3
 from contextlib import asynccontextmanager
 from datetime import date as CalendarDate
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .database import database, initialize
-from .models import ErrorMessage, Event, EventId, EventInput
+from .models import (
+    ErrorMessage, Event, EventId, EventInput, Participant, ParticipantId,
+    ParticipantInput, Registration, RegistrationInput,
+)
 
 
 @asynccontextmanager
@@ -18,7 +22,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Перекличка · Основной API",
-    description="Расписание мероприятий.",
+    description="Мероприятия, участники и записи на мероприятия.",
     version="1.0", lifespan=lifespan,
     responses={422: {"model": ErrorMessage, "description": "Ошибка входных данных"}},
 )
@@ -30,22 +34,30 @@ async def validation_error(request: Request, exc: RequestValidationError):
     issue = exc.errors()[0]
     field = issue["loc"][-1]
     labels = {"title": "Название", "description": "Описание", "date": "Дата",
-              "location": "Место", "event_id": "Номер мероприятия", "search": "Поиск"}
+              "location": "Место", "name": "Имя", "email": "Электронная почта",
+              "event_id": "Номер мероприятия", "participant_id": "Номер участника", "search": "Поиск"}
     reason = issue["type"]
     message = "Проверьте данные запроса."
     if reason == "missing" or reason == "string_too_short":
         message = "Заполните обязательное поле."
     elif reason == "string_too_long":
         message = f"Максимальная длина — {issue['ctx']['max_length']} символов."
+    elif field == "email":
+        message = "Введите адрес в формате name@example.org."
     elif field == "date":
         message = "Введите существующую дату в формате ГГГГ-ММ-ДД."
-    elif field == "event_id":
+    elif field in ("event_id", "participant_id"):
         message = "Укажите положительный целочисленный идентификатор."
     elif reason == "extra_forbidden":
         message = "В запросе есть неизвестное поле."
     if field in labels:
         message = f"{labels[field]}. {message}"
     return JSONResponse({"detail": message}, status_code=422)
+
+
+def require_event(db, event_id):
+    if not db.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone():
+        raise HTTPException(404, "Мероприятие не найдено.")
 
 
 @app.get("/api/events", response_model=list[Event], tags=["Мероприятия"], summary="Посмотреть мероприятия")
@@ -86,3 +98,73 @@ def update_event(event_id: EventId, event: EventInput):
         if not result.rowcount:
             raise HTTPException(404, "Мероприятие не найдено.")
         return Event(id=event_id, **event.model_dump())
+
+
+@app.get("/api/participants", response_model=list[Participant], tags=["Участники"],
+         summary="Посмотреть участников", response_description="Справочник участников в алфавитном порядке")
+def list_participants():
+    with database() as db:
+        return [dict(row) for row in db.execute("SELECT * FROM participants ORDER BY casefold(name), id")]
+
+
+@app.post("/api/participants", response_model=Participant, status_code=201, tags=["Участники"],
+          summary="Создать участника", response_description="Созданный участник")
+def create_participant(person: ParticipantInput):
+    with database() as db:
+        result = db.execute("INSERT INTO participants (name, email) VALUES (?, ?)", (person.name, person.email))
+        return Participant(id=result.lastrowid, **person.model_dump())
+
+
+@app.put("/api/participants/{participant_id}", response_model=Participant, tags=["Участники"],
+         summary="Изменить участника", responses=NOT_FOUND, response_description="Обновлённый участник")
+def update_participant(participant_id: ParticipantId, person: ParticipantInput):
+    with database() as db:
+        result = db.execute("UPDATE participants SET name=?, email=? WHERE id=?",
+                            (person.name, person.email, participant_id))
+        if not result.rowcount:
+            raise HTTPException(404, "Участник не найден.")
+        return Participant(id=participant_id, **person.model_dump())
+
+
+@app.get("/api/events/{event_id}/participants", response_model=list[Participant], tags=["Регистрации"],
+         summary="Посмотреть участников мероприятия", responses=NOT_FOUND)
+def event_participants(event_id: EventId):
+    """Возвращает текущий список участников мероприятия в алфавитном порядке."""
+    with database() as db:
+        require_event(db, event_id)
+        rows = db.execute("""
+            SELECT p.* FROM participants p JOIN registrations r ON r.participant_id = p.id
+            WHERE r.event_id = ? ORDER BY casefold(p.name), p.id
+        """, (event_id,))
+        return [dict(row) for row in rows]
+
+
+@app.post("/api/events/{event_id}/registrations", response_model=Registration, status_code=201,
+          tags=["Регистрации"], summary="Записать участника на мероприятие",
+          responses={**NOT_FOUND, 409: {"model": ErrorMessage, "description": "Участник уже записан"}},
+          response_description="Созданная регистрация")
+def register(event_id: EventId, entry: RegistrationInput):
+    with database() as db:
+        require_event(db, event_id)
+        if not db.execute("SELECT 1 FROM participants WHERE id=?", (entry.participant_id,)).fetchone():
+            raise HTTPException(404, "Участник не найден.")
+        try:
+            db.execute("INSERT INTO registrations (event_id, participant_id) VALUES (?, ?)",
+                       (event_id, entry.participant_id))
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
+                raise HTTPException(409, "Участник уже зарегистрирован на это мероприятие.") from error
+            raise
+        return Registration(event_id=event_id, participant_id=entry.participant_id)
+
+
+@app.delete("/api/events/{event_id}/registrations/{participant_id}", status_code=204,
+            response_class=Response, tags=["Регистрации"], summary="Отменить регистрацию",
+            responses=NOT_FOUND, response_description="Регистрация отменена, тело ответа пустое")
+def cancel_registration(event_id: EventId, participant_id: ParticipantId):
+    with database() as db:
+        result = db.execute("DELETE FROM registrations WHERE event_id=? AND participant_id=?",
+                            (event_id, participant_id))
+        if not result.rowcount:
+            raise HTTPException(404, "Регистрация не найдена.")
+        return Response(status_code=204)

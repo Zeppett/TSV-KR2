@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from .database import database, initialize
 from .models import (
     ErrorMessage, Event, EventId, EventInput, Participant, ParticipantId,
-    ParticipantInput, Registration, RegistrationInput,
+    ParticipantInput, Registration, RegistrationInput, ReportSourceRow,
 )
 
 
@@ -168,3 +168,16 @@ def cancel_registration(event_id: EventId, participant_id: ParticipantId):
         if not result.rowcount:
             raise HTTPException(404, "Регистрация не найдена.")
         return Response(status_code=204)
+
+
+@app.get("/api/report-data", response_model=list[ReportSourceRow], tags=["Данные для отчёта"],
+         summary="Передать сведения сервису отчётов")
+def report_data():
+    """Одна строка на регистрацию. Для мероприятия без участников возвращается строка с participant_id = null."""
+    with database() as db:
+        rows = db.execute("""
+            SELECT e.id AS event_id, e.title, e.date, r.participant_id
+            FROM events e LEFT JOIN registrations r ON r.event_id = e.id
+            ORDER BY e.date, e.id, r.participant_id
+        """)
+        return [dict(row) for row in rows]

@@ -45,5 +45,12 @@ class Registration(RegistrationInput):
     event_id: int = Field(description="Идентификатор мероприятия")
 
 
+class ReportSourceRow(BaseModel):
+    event_id: int = Field(description="Идентификатор мероприятия")
+    title: str = Field(description="Название мероприятия")
+    date: CalendarDate = Field(description="Дата проведения")
+    participant_id: int | None = Field(description="Идентификатор участника или null, если записей нет")
+
+
 class ErrorMessage(BaseModel):
     detail: str = Field(description="Понятное сообщение о причине ошибки")

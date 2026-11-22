@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#204c3d">
+  <title>Мероприятия · Перекличка</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-brand" viewBox="0 0 24 24"><path d="M6 5h12a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1Z" transform="rotate(-12 12 12)"/><path d="m9 12 2 2 4-5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 5h2m4 0h2"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h17M8 16v-4m5 4V6m5 10V9"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11s-7-6-7-11a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m14.5 5.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/></symbol>
+    <symbol id="i-person-add" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m4-12v6m-3-3h6"/></symbol>
+    <symbol id="i-person-minus" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-9h6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M7 17 18 6M8 6h10v10"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-2-2-6-3-9-2v14c3-1 7 0 9 2m0-14c2-2 6-3 9-2v14c-3-1-7 0-9 2V6Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 1 0 0 8m0-13v5h-5"/></symbol>
+  </svg>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#events" aria-label="Перекличка, мероприятия">
+        <span class="brand-mark"><svg class="icon"><use href="#i-brand"/></svg></span>Перекличка
+      </a>
+      <nav aria-label="Основная навигация">
+        <a href="#events" aria-current="page"><svg class="icon"><use href="#i-calendar"/></svg>Мероприятия</a>
+        <a href="#participants"><svg class="icon"><use href="#i-people"/></svg>Участники</a>
+        <a href="#report"><svg class="icon"><use href="#i-chart"/></svg>Отчёт</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="events" aria-labelledby="events-title">
+      <div class="page-heading">
+        <div><h1 id="events-title">Мероприятия</h1><p>Расписание встреч и регистрация участников.</p></div>
+        <button id="new-event" class="primary"><svg class="icon"><use href="#i-plus"/></svg>Создать мероприятие</button>
+      </div>
+      <div class="columns">
+        <section class="panel schedule" aria-labelledby="schedule-title">
+          <div class="panel-title"><h2 id="schedule-title">Расписание</h2><span class="count" id="event-count">0</span></div>
+          <div class="filters">
+            <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="search" aria-label="Поиск по названию" type="search" maxlength="150" placeholder="Поиск по названию"></label>
+            <details id="date-filter">
+              <summary class="control"><svg class="icon"><use href="#i-calendar"/></svg><span id="filter-label">Все даты</span><svg class="icon caret"><use href="#i-down"/></svg></summary>
+              <div class="date-menu"><label>Дата проведения<input type="date" id="filter-date" max="9999-12-31"></label><button id="clear-date" class="text-button" type="button">Сбросить дату</button></div>
+            </details>
+          </div>
+          <div id="event-list" class="event-list" aria-label="Мероприятия в расписании"><p class="empty">Загрузка расписания…</p></div>
+        </section>
+        <div id="event-detail" class="detail"></div>
+      </div>
+    </section>
+    <section id="participants" aria-labelledby="participants-title" hidden>
+      <div class="page-heading">
+        <div><h1 id="participants-title">Участники</h1><p>Общий список участников и их контактные данные.</p></div>
+        <button id="new-person" class="primary"><svg class="icon"><use href="#i-plus"/></svg>Добавить участника</button>
+      </div>
+      <div class="panel data-panel"><div class="panel-title"><h2>Справочник участников</h2><span class="count" id="people-count">0</span></div><div id="people-list"></div></div>
+    </section>
+    <section id="report" aria-labelledby="report-title" hidden>
+      <div class="page-heading">
+        <div><h1 id="report-title">Отчёт</h1><p>Количество зарегистрированных участников по каждому мероприятию.</p></div>
+        <button id="refresh-report" class="secondary"><svg class="icon"><use href="#i-refresh"/></svg>Обновить отчёт</button>
+      </div>
+      <div class="panel data-panel"><div class="panel-title"><h2>Регистрации по мероприятиям</h2></div><div id="report-list"></div></div>
+    </section>
+  </main>
+  <footer class="shell"><div class="footer-inner">
+    <span><svg class="icon"><use href="#i-book"/></svg>Документация API</span>
+    <a href="/docs" target="_blank" rel="noopener">Основной сервис <svg class="icon"><use href="#i-link"/></svg></a>
+    <a id="report-docs" target="_blank" rel="noopener">Сервис отчётов <svg class="icon"><use href="#i-link"/></svg></a>
+  </div></footer>
+  <dialog id="editor" aria-labelledby="dialog-title">
+    <form id="editor-form">
+      <div class="dialog-heading"><h2 id="dialog-title"></h2><button type="button" class="icon-button" id="close-dialog" aria-label="Закрыть"><svg class="icon"><use href="#i-x"/></svg></button></div>
+      <div id="fields" class="fields"></div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" id="dismiss-dialog" class="secondary">Отмена</button><button id="submit-dialog" class="primary" type="submit">Сохранить</button></div>
+    </form>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+  <noscript>Включите JavaScript в браузере, чтобы работать с мероприятиями.</noscript>
+</body>
+</html>

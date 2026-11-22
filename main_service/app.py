@@ -1,11 +1,13 @@
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import date as CalendarDate
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from .database import database, initialize
 from .models import (
@@ -26,6 +28,8 @@ app = FastAPI(
     version="1.0", lifespan=lifespan,
     responses={422: {"model": ErrorMessage, "description": "Ошибка входных данных"}},
 )
+static = Path(__file__).with_name("static")
+app.mount("/static", StaticFiles(directory=static), name="static")
 NOT_FOUND = {404: {"model": ErrorMessage, "description": "Запись не найдена"}}
 
 
@@ -58,6 +62,12 @@ async def validation_error(request: Request, exc: RequestValidationError):
 def require_event(db, event_id):
     if not db.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone():
         raise HTTPException(404, "Мероприятие не найдено.")
+
+
+@app.get("/", response_class=HTMLResponse, tags=["Интерфейс"], summary="Открыть приложение",
+         response_description="HTML-страница приложения")
+def index():
+    return FileResponse(static / "index.html")
 
 
 @app.get("/api/events", response_model=list[Event], tags=["Мероприятия"], summary="Посмотреть мероприятия")

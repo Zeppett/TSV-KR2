@@ -1,0 +1,31 @@
+name: pereklichka
+services:
+  main:
+    build:
+      context: .
+      dockerfile: main_service/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      DB_PATH: /data/events.sqlite3
+    volumes:
+      - event_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/api/events', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+  reports:
+    build:
+      context: .
+      dockerfile: report_service/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      MAIN_API_URL: http://main:8000
+    depends_on:
+      main:
+        condition: service_healthy
+
+volumes:
+  event_data:

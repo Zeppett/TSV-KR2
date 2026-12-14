@@ -27,6 +27,10 @@ def initialize():
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").fetchone():
+            for table in ("events", "participants"):
+                columns = db.execute(f"PRAGMA table_info({table})")
+                if not any(column["name"] == "version" for column in columns):
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
             return
         db.execute("""
             CREATE TABLE events (
@@ -34,14 +38,16 @@ def initialize():
                 title TEXT NOT NULL,
                 description TEXT NOT NULL,
                 date TEXT NOT NULL,
-                location TEXT NOT NULL
+                location TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1
             )
         """)
         db.execute("""
             CREATE TABLE participants (
                 id INTEGER PRIMARY KEY,
                 name TEXT NOT NULL,
-                email TEXT NOT NULL
+                email TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1
             )
         """)
         db.execute("""

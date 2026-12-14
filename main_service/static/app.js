@@ -39,7 +39,8 @@ async function api(url, method = "GET", body) {
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(typeof error.detail === "string" ? error.detail : `Ошибка сервиса (HTTP ${response.status}).`);
+    const message = typeof error.detail === "string" ? error.detail : `Ошибка сервиса (HTTP ${response.status}).`;
+    throw Object.assign(new Error(message), { status: response.status });
   }
   return response.status === 204 ? null : response.json();
 }
@@ -81,7 +82,7 @@ function updateFilterLabel() {
   $("filter-label").textContent = day ? new Date(`${day}T12:00:00`).toLocaleDateString("ru-RU") : "Все даты";
 }
 
-async function loadEvents(preferredId = selectedId) {
+async function loadEvents(preferredId) {
   const request = ++listRequest;
   const query = new URLSearchParams();
   if ($("search").value.trim()) query.set("search", $("search").value.trim());
@@ -90,7 +91,7 @@ async function loadEvents(preferredId = selectedId) {
     const result = await api(`/api/events?${query}`);
     if (request !== listRequest || page !== "events") return;
     events = result;
-    const next = events.find((event) => event.id === preferredId) || events[0];
+    const next = events.find((event) => event.id === (preferredId ?? selectedId)) || events[0];
     selectedId = next?.id ?? null;
     renderEvents();
     await showEvent(next);
@@ -196,12 +197,14 @@ async function loadReport() {
 const dialog = $("editor");
 const form = $("editor-form");
 let saveForm;
+let refreshAfterConflict;
 let saving = false;
 let dialogVersion = 0;
 
-function openForm(title, fields, buttonText, save) {
+function openForm(title, fields, buttonText, save, refresh) {
   ++dialogVersion;
   saveForm = save;
+  refreshAfterConflict = refresh;
   $("dialog-title").textContent = title;
   $("fields").innerHTML = fields;
   $("form-error").hidden = true;
@@ -223,14 +226,17 @@ form.addEventListener("submit", async (e) => {
   saving = true;
   $("submit-dialog").disabled = true;
   $("form-error").hidden = true;
+  let stale = false;
   try {
     await saveForm(Object.fromEntries(new FormData(form)));
     dialog.close();
   } catch (error) {
     formError(error);
+    stale = error.status === 409 && Boolean(refreshAfterConflict);
+    if (stale) await refreshAfterConflict();
   } finally {
     saving = false;
-    $("submit-dialog").disabled = false;
+    $("submit-dialog").disabled = stale;
   }
 });
 $("close-dialog").onclick = $("dismiss-dialog").onclick = () => { if (!saving) dialog.close(); };
@@ -243,13 +249,14 @@ function eventForm(event) {
     <label>Дата проведения<input type="date" name="date" required max="9999-12-31"></label>
     <label>Место проведения<input name="location" required maxlength="200"></label>`,
     event ? "Сохранить" : "Создать", async (data) => {
+      if (event) data.version = event.version;
       const item = await api(event ? `/api/events/${event.id}` : "/api/events", event ? "PUT" : "POST", data);
       if (!item.title.toLocaleLowerCase("ru").includes($("search").value.trim().toLocaleLowerCase("ru"))) $("search").value = "";
       if ($("filter-date").value !== item.date) $("filter-date").value = "";
       updateFilterLabel();
       await loadEvents(item.id);
       notice(event ? "Мероприятие изменено." : "Мероприятие создано.");
-    });
+    }, loadEvents);
   if (event) {
     for (const name of ["title", "description", "date", "location"]) form.elements.namedItem(name).value = event[name];
   }
@@ -260,13 +267,25 @@ function personForm(person) {
     <label>Имя<input name="name" required maxlength="100" autocomplete="name"></label>
     <label>Электронная почта<input type="email" name="email" required maxlength="254" autocomplete="email"></label>`,
     person ? "Сохранить" : "Добавить", async (data) => {
+      if (person) {
+        data.version = person.version;
+        if (data.email === person.email) delete data.email;
+      }
       await api(person ? `/api/participants/${person.id}` : "/api/participants", person ? "PUT" : "POST", data);
       await loadPeople();
       notice(person ? "Сведения об участнике изменены." : "Участник добавлен.");
-    });
+    }, loadPeople);
   if (person) {
     form.elements.namedItem("name").value = person.name;
-    form.elements.namedItem("email").value = person.email;
+    const email = form.elements.namedItem("email");
+    email.value = person.email;
+    if (email.validity.typeMismatch) {
+      // Разрешаем оставить старый адрес как есть. Новый адрес проверяет браузер.
+      const checkLegacyEmail = () => { email.type = email.value === person.email ? "text" : "email"; };
+      email.type = "text";
+      email.value = person.email;
+      email.addEventListener("input", checkLegacyEmail);
+    }
   }
 }
 

@@ -1,6 +1,5 @@
 import sqlite3
 from contextlib import asynccontextmanager
-from datetime import date as CalendarDate
 from pathlib import Path
 from typing import Annotated
 
@@ -11,8 +10,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .database import database, initialize
 from .models import (
-    ErrorMessage, Event, EventId, EventInput, Participant, ParticipantId,
-    ParticipantInput, Registration, RegistrationInput, ReportSourceRow,
+    DateInput, ErrorMessage, Event, EventId, EventInput, EventUpdate, Participant, ParticipantId,
+    ParticipantInput, ParticipantUpdate, Registration, RegistrationInput, ReportSourceRow,
 )
 
 
@@ -31,6 +30,7 @@ app = FastAPI(
 static = Path(__file__).with_name("static")
 app.mount("/static", StaticFiles(directory=static), name="static")
 NOT_FOUND = {404: {"model": ErrorMessage, "description": "Запись не найдена"}}
+UPDATE_ERRORS = {**NOT_FOUND, 409: {"model": ErrorMessage, "description": "Версия записи устарела"}}
 
 
 @app.exception_handler(RequestValidationError)
@@ -39,7 +39,8 @@ async def validation_error(request: Request, exc: RequestValidationError):
     field = issue["loc"][-1]
     labels = {"title": "Название", "description": "Описание", "date": "Дата",
               "location": "Место", "name": "Имя", "email": "Электронная почта",
-              "event_id": "Номер мероприятия", "participant_id": "Номер участника", "search": "Поиск"}
+              "event_id": "Номер мероприятия", "participant_id": "Номер участника",
+              "search": "Поиск", "version": "Версия записи"}
     reason = issue["type"]
     message = "Проверьте данные запроса."
     if reason == "missing" or reason == "string_too_short":
@@ -52,6 +53,8 @@ async def validation_error(request: Request, exc: RequestValidationError):
         message = "Введите существующую дату в формате ГГГГ-ММ-ДД."
     elif field in ("event_id", "participant_id"):
         message = "Укажите положительный целочисленный идентификатор."
+    elif field == "version":
+        message = "Укажите версию из ответа API."
     elif reason == "extra_forbidden":
         message = "В запросе есть неизвестное поле."
     if field in labels:
@@ -64,6 +67,11 @@ def require_event(db, event_id):
         raise HTTPException(404, "Мероприятие не найдено.")
 
 
+def require_participant(db, participant_id):
+    if not db.execute("SELECT 1 FROM participants WHERE id = ?", (participant_id,)).fetchone():
+        raise HTTPException(404, "Участник не найден.")
+
+
 @app.get("/", response_class=HTMLResponse, tags=["Интерфейс"], summary="Открыть приложение",
          response_description="HTML-страница приложения")
 def index():
@@ -73,7 +81,7 @@ def index():
 @app.get("/api/events", response_model=list[Event], tags=["Мероприятия"], summary="Посмотреть мероприятия")
 def list_events(
     search: Annotated[str, Query(max_length=150, description="Часть названия без учёта регистра")] = "",
-    date: Annotated[CalendarDate | None, Query(description="Точная дата проведения")] = None,
+    date: Annotated[DateInput | None, Query(description="Точная дата проведения")] = None,
 ):
     """Возвращает мероприятия по дате проведения. Оба фильтра можно применять одновременно."""
     with database() as db:
@@ -90,24 +98,28 @@ def list_events(
           summary="Создать мероприятие", response_description="Созданное мероприятие")
 def create_event(event: EventInput):
     with database() as db:
-        result = db.execute("""
+        row = db.execute("""
             INSERT INTO events (title, description, date, location)
             VALUES (:title, :description, :date, :location)
-        """, event.model_dump(mode="json"))
-        return Event(id=result.lastrowid, **event.model_dump())
+            RETURNING *
+        """, event.model_dump(mode="json")).fetchone()
+        return dict(row)
 
 
 @app.put("/api/events/{event_id}", response_model=Event, tags=["Мероприятия"],
-         summary="Изменить мероприятие", responses=NOT_FOUND, response_description="Обновлённое мероприятие")
-def update_event(event_id: EventId, event: EventInput):
+         summary="Изменить мероприятие", responses=UPDATE_ERRORS, response_description="Обновлённое мероприятие")
+def update_event(event_id: EventId, event: EventUpdate):
     with database() as db:
-        result = db.execute("""
-            UPDATE events SET title=:title, description=:description, date=:date, location=:location
-            WHERE id=:id
-        """, {**event.model_dump(mode="json"), "id": event_id})
-        if not result.rowcount:
-            raise HTTPException(404, "Мероприятие не найдено.")
-        return Event(id=event_id, **event.model_dump())
+        row = db.execute("""
+            UPDATE events
+            SET title=:title, description=:description, date=:date, location=:location, version=version+1
+            WHERE id=:id AND version=:version
+            RETURNING *
+        """, {**event.model_dump(mode="json"), "id": event_id}).fetchone()
+        if row is None:
+            require_event(db, event_id)
+            raise HTTPException(409, "Мероприятие уже изменили. Скопируйте свои правки и откройте форму заново.")
+        return dict(row)
 
 
 @app.get("/api/participants", response_model=list[Participant], tags=["Участники"],
@@ -121,19 +133,25 @@ def list_participants():
           summary="Создать участника", response_description="Созданный участник")
 def create_participant(person: ParticipantInput):
     with database() as db:
-        result = db.execute("INSERT INTO participants (name, email) VALUES (?, ?)", (person.name, person.email))
-        return Participant(id=result.lastrowid, **person.model_dump())
+        row = db.execute("""
+            INSERT INTO participants (name, email) VALUES (:name, :email) RETURNING *
+        """, person.model_dump()).fetchone()
+        return dict(row)
 
 
 @app.put("/api/participants/{participant_id}", response_model=Participant, tags=["Участники"],
-         summary="Изменить участника", responses=NOT_FOUND, response_description="Обновлённый участник")
-def update_participant(participant_id: ParticipantId, person: ParticipantInput):
+         summary="Изменить участника", responses=UPDATE_ERRORS, response_description="Обновлённый участник")
+def update_participant(participant_id: ParticipantId, person: ParticipantUpdate):
     with database() as db:
-        result = db.execute("UPDATE participants SET name=?, email=? WHERE id=?",
-                            (person.name, person.email, participant_id))
-        if not result.rowcount:
-            raise HTTPException(404, "Участник не найден.")
-        return Participant(id=participant_id, **person.model_dump())
+        row = db.execute("""
+            UPDATE participants SET name=:name, email=coalesce(:email, email), version=version+1
+            WHERE id=:id AND version=:version
+            RETURNING *
+        """, {**person.model_dump(), "id": participant_id}).fetchone()
+        if row is None:
+            require_participant(db, participant_id)
+            raise HTTPException(409, "Данные участника уже изменили. Скопируйте свои правки и откройте форму заново.")
+        return dict(row)
 
 
 @app.get("/api/events/{event_id}/participants", response_model=list[Participant], tags=["Регистрации"],
@@ -156,8 +174,7 @@ def event_participants(event_id: EventId):
 def register(event_id: EventId, entry: RegistrationInput):
     with database() as db:
         require_event(db, event_id)
-        if not db.execute("SELECT 1 FROM participants WHERE id=?", (entry.participant_id,)).fetchone():
-            raise HTTPException(404, "Участник не найден.")
+        require_participant(db, entry.participant_id)
         try:
             db.execute("INSERT INTO registrations (event_id, participant_id) VALUES (?, ?)",
                        (event_id, entry.participant_id))
